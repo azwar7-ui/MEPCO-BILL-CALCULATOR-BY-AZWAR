@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Industrial MEPCO Bill Calculator</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Babel for compiling JSX in the browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Import Map for React and Lucide Icons -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.263.1"
+      }
+    }
+    </script>
+
+    <!-- Print Styles -->
+    <style>
+        @media print {
+            body { background: white; }
+            .print\:hidden { display: none !important; }
+            .print\:block { display: block !important; }
+            .print\:bg-white { background: white !important; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-slate-800 font-sans">
+    <div id="root"></div>
+
+    <!-- Main React Application Script -->
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useMemo } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { Save, FileSpreadsheet, Printer, RotateCcw, AlertTriangle, HelpCircle, Settings, FileText, Globe } from 'lucide-react';
+
+        // --- CONSTANTS & DEFAULTS ---
+
+        const DEFAULTS_INPUTS = {
+            billMonth: "OCT-25",
+            offPeakUnits: 254540,
+            peakUnits: 52980,
+            exportUnits: 100,
+            fixedCharges: 725000,
+            billAdjustment: 13875185.60,
+            previousArrears: 0,
+            lpsRate: 2,
+            applyExportCredit: true,
+        };
+
+        const DEFAULTS_RATES = {
+            offPeakRate: 28.24,
+            peakRate: 36.68,
+            exportRate: 0.00,
+            fpaKwh: 0.0796,
+            varFpa: 16986.88,
+            gstPercent: 18,
+            incomeTax: 611700,
+            ed: 85482.52,
+            meterRent: 0,
+            serviceRent: 0,
+            seasonalCharges: 0,
+            otherFixedLevies: 0,
+        };
+
+        const TRANSLATIONS = {
+            en: {
+                title: "Industrial MEPCO Bill Calculator",
+                subtitle: "Tariff B3(14)T Estimator",
+                inputs: "Inputs & Readings",
+                rates: "Tariff Rates",
+                summary: "Live Bill Summary",
+                exportXlsx: "Export Excel",
+                printBill: "Print Bill / PDF",
+                savePreset: "Save Preset",
+                reset: "Reset",
+                offPeak: "Off-Peak Units",
+                peak: "Peak Units",
+                export: "Export Units",
+                fixedChg: "Fixed Charges",
+                adj: "Bill Adjustment",
+                arrears: "Prev. Arrears",
+                lps: "LPS Rate (%)",
+                applyExport: "Apply Export Credit",
+                netPayableBefore: "Net Payable (Before Due)",
+                netPayableAfter: "Net Payable (After Due)",
+                unitsError: "Units cannot be negative.",
+                help: "Hover for details"
+            },
+            ur: {
+                title: "صنعتی میپکو بل کیلکولیٹر",
+                subtitle: "ٹیرف B3(14)T تخمینہ کار",
+                inputs: "اندراجات اور ریڈنگ",
+                rates: "ٹیرف ریٹس",
+                summary: "لائیو بل کا خلاصہ",
+                exportXlsx: "ایکسل ایکسپورٹ",
+                printBill: "بل پرنٹ کریں",
+                savePreset: "پری سیٹ محفوظ کریں",
+                reset: "ری سیٹ",
+                offPeak: "آف پیک یونٹس",
+                peak: "پیک یونٹس",
+                export: "ایکسپورٹ یونٹس",
+                fixedChg: "فکسڈ چارجز",
+                adj: "بل ایڈجسٹمنٹ",
+                arrears: "سابقہ بقایا جات",
+                lps: "ایل پی ایس ریٹ (٪)",
+                applyExport: "ایکسپورٹ کریڈٹ لاگو کریں",
+                netPayableBefore: "واجب الادا (مقررہ تاریخ سے پہلے)",
+                netPayableAfter: "واجب الادا (مقررہ تاریخ کے بعد)",
+                unitsError: "یونٹ منفی نہیں ہو سکتے۔",
+                help: "تفصیلات کے لیے ہوور کریں"
+            }
+        };
+
+        // --- HELPER COMPONENTS ---
+
+        const Tooltip = ({ text }) => (
+            <div className="group relative inline-block ml-2">
+                <HelpCircle className="w-4 h-4 text-gray-400 hover:text-blue-500 cursor-help" />
+                <div className="invisible group-hover:visible absolute z-10 w-48 p-2 mt-1 text-xs text-white bg-gray-800 rounded shadow-lg -left-20 top-full">
+                {text}
+                </div>
+            </div>
+        );
+
+        const NumberInput = ({ label, value, onChange, tooltip, error, step = "any" }) => (
+            <div className="mb-3">
+                <label className="block text-xs font-semibold text-gray-600 mb-1 flex items-center">
+                {label}
+                {tooltip && <Tooltip text={tooltip} />}
+                </label>
+                <input
+                type="number"
+                step={step}
+                value={value}
+                onChange={(e) => onChange(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                className={`w-full p-2 border rounded font-mono text-sm focus:outline-none focus:ring-2 ${
+                    error ? 'border-red-500 ring-red-200' : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
+                }`}
+                />
+                {error && <p className="text-red-500 text-xs mt-1">{error}</p>}
+            </div>
+        );
+
+        // --- MAIN APPLICATION ---
+
+        function App() {
+            const [inputs, setInputs] = useState(DEFAULTS_INPUTS);
+            const [rates, setRates] = useState(DEFAULTS_RATES);
+            const [lang, setLang] = useState('en');
+            const [presets, setPresets] = useState({});
+            const [presetName, setPresetName] = useState('');
+            const [showRates, setShowRates] = useState(false);
+            
+            const t = TRANSLATIONS[lang];
+
+            // Load presets on mount
+            useEffect(() => {
+                const saved = localStorage.getItem('mepco_presets');
+                if (saved) setPresets(JSON.parse(saved));
+            }, []);
+
+            // Validation
+            const hasError = useMemo(() => {
+                return (
+                inputs.offPeakUnits < 0 ||
+                inputs.peakUnits < 0 ||
+                inputs.exportUnits < 0
+                );
+            }, [inputs]);
+
+            // --- CALCULATION ENGINE (Exact Formulas) ---
+            const results = useMemo(() => {
+                // Basic assignment to match prompt variables
+                const off = inputs.offPeakUnits || 0;
+                const peak = inputs.peakUnits || 0;
+                const exp = inputs.exportUnits || 0;
+                
+                const r_off = rates.offPeakRate;
+                const r_peak = rates.peakRate;
+                const r_exp = rates.exportRate;
+                
+                const fpa_kwh = rates.fpaKwh;
+                const var_fpa = rates.varFpa;
+                const gst_pct = rates.gstPercent;
+                
+                const fixed = inputs.fixedCharges || 0;
+                const adj = inputs.billAdjustment || 0;
+                const arrears = inputs.previousArrears || 0;
+                const lps_rate_pct = inputs.lpsRate;
+
+                // 1. Total Imported
+                const total_imported = off + peak;
+
+                // 2 & 3 Energy Charges
+                const off_peak_charge = off * r_off;
+                const peak_charge = peak * r_peak;
+
+                // 4. Total Energy
+                const total_energy_charges = off_peak_charge + peak_charge;
+
+                // 5. Fuel Price Adj
+                const fuel_price_adjustment = total_imported * fpa_kwh;
+
+                // 6. Export Credit
+                const export_credit = inputs.applyExportCredit ? (exp * r_exp) : 0;
+
+                // 7. GST on Energy
+                const gst_on_energy = (gst_pct / 100) * total_energy_charges;
+
+                // 8. Total Taxes & Levies
+                const taxes_fixed_sum = 
+                rates.varFpa + 
+                rates.incomeTax + 
+                rates.ed + 
+                rates.meterRent + 
+                rates.serviceRent + 
+                rates.seasonalCharges + 
+                rates.otherFixedLevies;
+                
+                const total_taxes_and_levies = taxes_fixed_sum + gst_on_energy;
+
+                // 9. Net Before Due
+                const net_before_due = 
+                total_energy_charges + 
+                fuel_price_adjustment + 
+                fixed + 
+                total_taxes_and_levies + 
+                adj + 
+                arrears - 
+                export_credit;
+
+                // 10. LPS Amount
+                const lps_amount = net_before_due * (lps_rate_pct / 100);
+
+                // 11. Net After Due
+                const net_after_due = net_before_due + lps_amount;
+
+                return {
+                total_imported,
+                off_peak_charge,
+                peak_charge,
+                total_energy_charges,
+                fuel_price_adjustment,
+                export_credit,
+                gst_on_energy,
+                total_taxes_and_levies,
+                net_before_due,
+                lps_amount,
+                net_after_due,
+                taxes_fixed_sum
+                };
+            }, [inputs, rates]);
+
+            // --- ACTIONS ---
+
+            const handleSavePreset = () => {
+                if (!presetName) return alert("Enter a preset name");
+                const newPresets = { ...presets, [presetName]: { inputs, rates } };
+                setPresets(newPresets);
+                localStorage.setItem('mepco_presets', JSON.stringify(newPresets));
+                setPresetName('');
+                alert(`Preset "${presetName}" saved!`);
+            };
+
+            const handleLoadPreset = (name) => {
+                if (presets[name]) {
+                setInputs(presets[name].inputs);
+                setRates(presets[name].rates);
+                }
+            };
+
+            const deletePreset = (name) => {
+                const newPresets = { ...presets };
+                delete newPresets[name];
+                setPresets(newPresets);
+                localStorage.setItem('mepco_presets', JSON.stringify(newPresets));
+            };
+
+            const handleReset = () => {
+                if (confirm("Reset everything to defaults?")) {
+                setInputs(DEFAULTS_INPUTS);
+                setRates(DEFAULTS_RATES);
+                }
+            };
+
+            const formatNumber = (num) => {
+                return new Intl.NumberFormat('en-PK').format(num);
+            };
+
+            // --- EXCEL EXPORT LOGIC ---
+            const exportToExcel = async () => {
+                if (!window.XLSX) {
+                    try {
+                        await new Promise((resolve, reject) => {
+                        const script = document.createElement('script');
+                        script.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+                        script.onload = resolve;
+                        script.onerror = reject;
+                        document.head.appendChild(script);
+                        });
+                    } catch (e) {
+                        alert("Could not load Excel export library. Please check your internet connection.");
+                        return;
+                    }
+                }
+
+                const XLSX = window.XLSX;
+                const wb = XLSX.utils.book_new();
+
+                // 1. INPUTS SHEET
+                const wsInputsData = [
+                ["Field", "Value"],
+                ["Bill Month", inputs.billMonth],
+                ["Off-peak units", inputs.offPeakUnits],
+                ["Peak units", inputs.peakUnits],
+                ["Export units", inputs.exportUnits],
+                ["Fixed Charges", inputs.fixedCharges],
+                ["Bill Adjustment", inputs.billAdjustment],
+                ["Previous Arrears", inputs.previousArrears],
+                ["LPS Surcharge %", inputs.lpsRate],
+                ["Apply Export Credit", inputs.applyExportCredit ? "YES" : "NO"],
+                ];
+                const wsInputs = XLSX.utils.aoa_to_sheet(wsInputsData);
+                XLSX.utils.book_append_sheet(wb, wsInputs, "Inputs");
+
+                // 2. RATES SHEET
+                const wsRatesData = [
+                ["Rate Parameter", "Value"],
+                ["Off-peak Rate", rates.offPeakRate],
+                ["Peak Rate", rates.peakRate],
+                ["Export Rate", rates.exportRate],
+                ["FPA per kWh", rates.fpaKwh],
+                ["VAR FPA", rates.varFpa],
+                ["GST %", rates.gstPercent],
+                ["Income Tax", rates.incomeTax],
+                ["ED", rates.ed],
+                ["Meter Rent", rates.meterRent],
+                ["Service Rent", rates.serviceRent],
+                ["Seasonal Charges", rates.seasonalCharges],
+                ["Other Levies", rates.otherFixedLevies],
+                ];
+                const wsRates = XLSX.utils.aoa_to_sheet(wsRatesData);
+                XLSX.utils.book_append_sheet(wb, wsRates, "Rates");
+
+                // 3. CALCULATION SHEET
+                const calcSheetData = [
+                ["Item", "Value / Formula"],
+                ["Off-peak units", { t: 'n', f: 'Inputs!B3' }],
+                ["Peak units", { t: 'n', f: 'Inputs!B4' }],
+                ["Total Imported Units", { t: 'n', f: 'B2+B3' }],
+                ["Export Units", { t: 'n', f: 'Inputs!B5' }],
+                ["Off-peak Energy Charge", { t: 'n', f: 'B2*Rates!B2' }],
+                ["Peak Energy Charge", { t: 'n', f: 'B3*Rates!B3' }],
+                ["Total Energy Charges", { t: 'n', f: 'B6+B7' }],
+                ["Fuel Price Adjustment", { t: 'n', f: 'B4*Rates!B5' }],
+                ["Fixed Charges", { t: 'n', f: 'Inputs!B6' }],
+                ["VAR FPA", { t: 'n', f: 'Rates!B6' }],
+                ["Income Tax", { t: 'n', f: 'Rates!B8' }],
+                ["ED", { t: 'n', f: 'Rates!B9' }],
+                ["Meter Rent", { t: 'n', f: 'Rates!B10' }],
+                ["Service Rent", { t: 'n', f: 'Rates!B11' }],
+                ["Seasonal Charges", { t: 'n', f: 'Rates!B12' }],
+                ["Other Fixed Levies", { t: 'n', f: 'Rates!B13' }],
+                ["Export Credit", { t: 'n', f: 'IF(Inputs!B10="YES", B5*Rates!B4, 0)' }],
+                ["GST on Energy", { t: 'n', f: '(Rates!B7/100)*B8' }],
+                ["Total Taxes & Levies", { t: 'n', f: 'B11+B12+B13+B14+B15+B16+B17+B19' }],
+                ["Bill Adjustment", { t: 'n', f: 'Inputs!B7' }],
+                ["Previous Arrears", { t: 'n', f: 'Inputs!B8' }],
+                ["LPS Rate %", { t: 'n', f: 'Inputs!B9' }],
+                ["LPS Amount", { t: 'n', f: 'B26*(B23/100)' }],
+                ["(Spare)", ""],
+                ["Net Payable (Before Due)", { t: 'n', f: 'B8+B9+B10+B20+B21+B22-B18' }],
+                ["Net Payable (After Due)", { t: 'n', f: 'B26+B24' }]
+                ];
+                
+                const wsCalc = XLSX.utils.aoa_to_sheet(calcSheetData.map(r => [r[0]]));
+                calcSheetData.forEach((row, rowIndex) => {
+                    if(rowIndex === 0) return;
+                    const cellRef = XLSX.utils.encode_cell({c: 1, r: rowIndex});
+                    wsCalc[cellRef] = row[1];
+                });
+                XLSX.utils.book_append_sheet(wb, wsCalc, "Calculation");
+
+                // 4. SUMMARY SHEET
+                const wsSummaryData = [
+                ["Metric", "Value (PKR)"],
+                ["Net Payable (Before Due)", results.net_before_due],
+                ["Net Payable (After Due)", results.net_after_due],
+                ["Total Taxes", results.total_taxes_and_levies],
+                ];
+                const wsSummary = XLSX.utils.aoa_to_sheet(wsSummaryData);
+                XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+
+                // 5. REFERENCE SHEET
+                const wsRefData = [["Reference PDF Path"], ["/mnt/data/MEPCO ONLINE BILL oct-25 (2).pdf"]];
+                const wsRef = XLSX.utils.aoa_to_sheet(wsRefData);
+                XLSX.utils.book_append_sheet(wb, wsRef, "Reference");
+
+                XLSX.writeFile(wb, `MEPCO_Bill_${inputs.billMonth}.xlsx`);
+            };
+
+            const handlePrint = () => {
+                window.print();
+            };
+
+            // --- RENDER UI ---
+            return (
+                <div className="min-h-screen bg-gray-50 text-slate-800 font-sans print:bg-white">
+                <header className="bg-slate-900 text-white p-4 shadow-md print:hidden">
+                    <div className="max-w-7xl mx-auto flex justify-between items-center">
+                    <div className="flex items-center gap-2">
+                        <div className="bg-yellow-500 p-2 rounded text-slate-900 font-bold">MEPCO</div>
+                        <div>
+                        <h1 className="text-xl font-bold leading-tight">{t.title}</h1>
+                        <p className="text-xs text-slate-400">{t.subtitle}</p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="flex items-center gap-1 text-sm bg-slate-800 px-3 py-1 rounded hover:bg-slate-700">
+                        <Globe size={16} /> {lang.toUpperCase()}
+                        </button>
+                        <button onClick={handleReset} className="flex items-center gap-1 text-sm bg-red-900/50 px-3 py-1 rounded hover:bg-red-800">
+                        <RotateCcw size={16} /> {t.reset}
+                        </button>
+                    </div>
+                    </div>
+                </header>
+
+                <main className="max-w-7xl mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 print:hidden">
+                    <div className="lg:col-span-4 space-y-6">
+                    <div className="bg-white p-5 rounded-lg shadow border border-gray-200">
+                        <div className="flex justify-between items-center mb-4 border-b pb-2">
+                        <h2 className="font-bold flex items-center gap-2"><FileText className="text-blue-600"/> {t.inputs}</h2>
+                        {hasError && <span className="text-red-500 text-xs font-bold flex items-center gap-1"><AlertTriangle size={12}/> Error</span>}
+                        </div>
+
+                        <div className="space-y-2">
+                        <div className="mb-3">
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">Bill Month</label>
+                            <input type="text" value={inputs.billMonth} onChange={(e) => setInputs({...inputs, billMonth: e.target.value})} className="w-full p-2 border rounded font-mono uppercase" />
+                        </div>
+                        <NumberInput label={t.offPeak} value={inputs.offPeakUnits} onChange={(v) => setInputs({...inputs, offPeakUnits: v})} tooltip="Units consumed during normal hours" error={inputs.offPeakUnits < 0 ? t.unitsError : null} />
+                        <NumberInput label={t.peak} value={inputs.peakUnits} onChange={(v) => setInputs({...inputs, peakUnits: v})} tooltip="Units consumed during peak hours (expensive)" error={inputs.peakUnits < 0 ? t.unitsError : null} />
+                        <NumberInput label={t.export} value={inputs.exportUnits} onChange={(v) => setInputs({...inputs, exportUnits: v})} tooltip="Units sent back to grid (Net Metering)" />
+                        
+                        <div className="flex items-center justify-between p-2 bg-blue-50 rounded border border-blue-100 mb-3">
+                            <span className="text-xs font-semibold">{t.applyExport}</span>
+                            <button onClick={() => setInputs({...inputs, applyExportCredit: !inputs.applyExportCredit})} className={`w-12 h-6 rounded-full relative transition-colors ${inputs.applyExportCredit ? 'bg-blue-600' : 'bg-gray-300'}`}>
+                            <span className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform ${inputs.applyExportCredit ? 'translate-x-6' : ''}`} />
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <NumberInput label={t.fixedChg} value={inputs.fixedCharges} onChange={(v) => setInputs({...inputs, fixedCharges: v})} tooltip="Fixed kW charges based on MDI" />
+                            <NumberInput label={t.adj} value={inputs.billAdjustment} onChange={(v) => setInputs({...inputs, billAdjustment: v})} tooltip="Fuel adjustments or corrections (+/-)" />
+                        </div>
+                        
+                        <div className="grid grid-cols-2 gap-2">
+                            <NumberInput label={t.arrears} value={inputs.previousArrears} onChange={(v) => setInputs({...inputs, previousArrears: v})} tooltip="Unpaid amount from last bill" />
+                            <NumberInput label={t.lps} value={inputs.lpsRate} onChange={(v) => setInputs({...inputs, lpsRate: v})} tooltip="Late Payment Surcharge %" />
+                        </div>
+                        </div>
+
+                        <div className="mt-6 pt-4 border-t">
+                        <div className="flex gap-2 mb-2">
+                            <input type="text" placeholder="Preset Name (e.g. Factory A)" className="flex-1 text-sm border p-1 rounded" value={presetName} onChange={(e) => setPresetName(e.target.value)} />
+                            <button onClick={handleSavePreset} className="bg-slate-700 text-white p-1 rounded hover:bg-slate-600"><Save size={16}/></button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            {Object.keys(presets).map(name => (
+                            <span key={name} className="inline-flex items-center bg-gray-100 text-xs px-2 py-1 rounded border">
+                                <button onClick={() => handleLoadPreset(name)} className="hover:text-blue-600 font-medium mr-1">{name}</button>
+                                <button onClick={() => deletePreset(name)} className="text-red-400 hover:text-red-600">×</button>
+                            </span>
+                            ))}
+                        </div>
+                        </div>
+                    </div>
+
+                    <button onClick={() => setShowRates(!showRates)} className="w-full flex items-center justify-between p-4 bg-white rounded shadow border hover:bg-gray-50 text-sm font-semibold text-gray-700">
+                        <span className="flex items-center gap-2"><Settings size={16}/> {t.rates}</span>
+                        <span>{showRates ? '▼' : '▶'}</span>
+                    </button>
+
+                    {showRates && (
+                        <div className="bg-white p-5 rounded-lg shadow border border-gray-200 animate-in fade-in slide-in-from-top-2">
+                        <p className="text-xs text-gray-500 mb-4 bg-yellow-50 p-2 rounded">Warning: Changing these affects all calculations instantly.</p>
+                        <div className="grid grid-cols-2 gap-3">
+                            <NumberInput label="Off-Peak Rate" value={rates.offPeakRate} onChange={(v) => setRates({...rates, offPeakRate: v})} />
+                            <NumberInput label="Peak Rate" value={rates.peakRate} onChange={(v) => setRates({...rates, peakRate: v})} />
+                            <NumberInput label="Export Rate" value={rates.exportRate} onChange={(v) => setRates({...rates, exportRate: v})} />
+                            <NumberInput label="FPA (Rs/kWh)" value={rates.fpaKwh} onChange={(v) => setRates({...rates, fpaKwh: v})} step="0.0001"/>
+                            <NumberInput label="GST %" value={rates.gstPercent} onChange={(v) => setRates({...rates, gstPercent: v})} />
+                            <NumberInput label="Income Tax" value={rates.incomeTax} onChange={(v) => setRates({...rates, incomeTax: v})} />
+                            <NumberInput label="ED" value={rates.ed} onChange={(v) => setRates({...rates, ed: v})} />
+                            <NumberInput label="VAR FPA" value={rates.varFpa} onChange={(v) => setRates({...rates, varFpa: v})} />
+                            <NumberInput label="Meter Rent" value={rates.meterRent} onChange={(v) => setRates({...rates, meterRent: v})} />
+                            <NumberInput label="Service Rent" value={rates.serviceRent} onChange={(v) => setRates({...rates, serviceRent: v})} />
+                            <NumberInput label="Seasonal Chg" value={rates.seasonalCharges} onChange={(v) => setRates({...rates, seasonalCharges: v})} />
+                            <NumberInput label="Other Levies" value={rates.otherFixedLevies} onChange={(v) => setRates({...rates, otherFixedLevies: v})} />
+                        </div>
+                        <button onClick={() => setRates(DEFAULTS_RATES)} className="w-full mt-4 text-xs text-red-600 hover:underline">Reset Rates to Defaults</button>
+                        </div>
+                    )}
+                    </div>
+
+                    <div className="lg:col-span-8">
+                    <div className="bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden sticky top-6">
+                        <div className="bg-slate-50 p-4 border-b flex justify-between items-center">
+                            <h2 className="font-bold text-lg text-slate-800">{t.summary}</h2>
+                            <div className="flex gap-2">
+                                <button onClick={exportToExcel} className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm rounded hover:bg-green-700 shadow-sm transition-transform active:scale-95">
+                                <FileSpreadsheet size={16}/> {t.exportXlsx}
+                                </button>
+                                <button onClick={handlePrint} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 shadow-sm transition-transform active:scale-95">
+                                <Printer size={16}/> {t.printBill}
+                                </button>
+                            </div>
+                        </div>
+
+                        {hasError ? (
+                            <div className="p-10 text-center text-red-500 font-bold bg-red-50">Fix negative inputs to see calculation.</div>
+                        ) : (
+                            <div className="p-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+                                <div className="bg-blue-50 p-6 rounded-lg border border-blue-100 flex flex-col justify-between">
+                                    <span className="text-slate-500 font-semibold text-sm uppercase">{t.netPayableBefore}</span>
+                                    <span className="text-4xl font-extrabold text-blue-900 mt-2 tracking-tight">{formatNumber(results.net_before_due)}</span>
+                                    <span className="text-xs text-blue-400 mt-1">Due Date Amount</span>
+                                </div>
+                                <div className="bg-slate-50 p-6 rounded-lg border border-slate-200 flex flex-col justify-between">
+                                    <span className="text-slate-500 font-semibold text-sm uppercase">{t.netPayableAfter}</span>
+                                    <span className="text-3xl font-bold text-slate-700 mt-2">{formatNumber(results.net_after_due)}</span>
+                                    <div className="flex justify-between items-end mt-1">
+                                    <span className="text-xs text-slate-400">Includes LPS ({inputs.lpsRate}%)</span>
+                                    <span className="text-xs font-mono text-red-500">+{formatNumber(results.lps_amount)}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                <thead className="bg-gray-50 text-gray-500 text-left">
+                                    <tr><th className="p-3 font-semibold">Description</th><th className="p-3 font-semibold text-right">Units / Rate</th><th className="p-3 font-semibold text-right">Amount (Rs)</th></tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100">
+                                    <tr><td className="p-3">Off-Peak Energy</td><td className="p-3 text-right font-mono text-xs text-gray-500">{formatNumber(inputs.offPeakUnits)} x {rates.offPeakRate}</td><td className="p-3 text-right font-medium">{formatNumber(results.off_peak_charge)}</td></tr>
+                                    <tr><td className="p-3">Peak Energy</td><td className="p-3 text-right font-mono text-xs text-gray-500">{formatNumber(inputs.peakUnits)} x {rates.peakRate}</td><td className="p-3 text-right font-medium">{formatNumber(results.peak_charge)}</td></tr>
+                                    <tr className="bg-slate-50/50"><td className="p-3 font-semibold text-slate-700">Total Energy Charges</td><td className="p-3 text-right font-mono text-xs text-gray-500">{formatNumber(results.total_imported)} kWh</td><td className="p-3 text-right font-bold text-slate-700">{formatNumber(results.total_energy_charges)}</td></tr>
+                                    <tr><td className="p-3">Fuel Price Adjustment (FPA)</td><td className="p-3 text-right font-mono text-xs text-gray-500">@{rates.fpaKwh}/kWh</td><td className="p-3 text-right">{formatNumber(results.fuel_price_adjustment)}</td></tr>
+                                    <tr><td className="p-3">Fixed Charges (MDI)</td><td className="p-3 text-right"></td><td className="p-3 text-right">{formatNumber(inputs.fixedCharges)}</td></tr>
+                                    {inputs.applyExportCredit && (
+                                    <tr className="text-green-700 bg-green-50/30"><td className="p-3 flex items-center gap-1">Export Credit <span className="text-xs bg-green-100 px-1 rounded border border-green-200">CR</span></td><td className="p-3 text-right font-mono text-xs text-gray-500">{inputs.exportUnits} x {rates.exportRate}</td><td className="p-3 text-right font-bold">({formatNumber(results.export_credit)})</td></tr>
+                                    )}
+                                    <tr><td className="p-3">GST on Energy</td><td className="p-3 text-right font-mono text-xs text-gray-500">{rates.gstPercent}%</td><td className="p-3 text-right">{formatNumber(results.gst_on_energy)}</td></tr>
+                                    <tr><td className="p-3">Other Taxes & Levies</td><td className="p-3 text-right text-xs text-gray-400">FPA, ED, IT, Rent</td><td className="p-3 text-right">{formatNumber(results.taxes_fixed_sum)}</td></tr>
+                                    <tr className="bg-yellow-50/50"><td className="p-3 text-yellow-800">Bill Adjustment</td><td className="p-3 text-right"></td><td className="p-3 text-right font-semibold text-yellow-800">{formatNumber(inputs.billAdjustment)}</td></tr>
+                                    <tr><td className="p-3 text-red-600">Previous Arrears</td><td className="p-3 text-right"></td><td className="p-3 text-right font-semibold text-red-600">{formatNumber(inputs.previousArrears)}</td></tr>
+                                </tbody>
+                                </table>
+                            </div>
+                            </div>
+                        )}
+                    </div>
+                    </div>
+                </main>
+
+                <div className="hidden print:block p-4 font-mono text-black text-xs">
+                    <div className="border-2 border-black p-2 mb-2">
+                        <div className="flex justify-between items-center border-b-2 border-black pb-2 mb-2">
+                        <div className="text-2xl font-bold">MEPCO</div>
+                        <div className="text-center"><div className="font-bold text-lg">ELECTRICITY BILL</div><div>INDUSTRIAL (Tariff B3)</div></div>
+                        <div className="text-right"><div>Bill Month: <span className="font-bold">{inputs.billMonth}</span></div></div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-4 mb-4">
+                        <div><div className="border-b border-black font-bold">CONNECTION DATA (Simulated)</div><div className="grid grid-cols-2"><div>Tariff: B3(14)T</div><div>Load: 5000 kW</div><div>Feeder: INDUSTRIAL-1</div><div>Div: MULTAN</div></div></div>
+                        <div><div className="border-b border-black font-bold">READINGS</div><div className="flex justify-between"><span>Off-Peak: {formatNumber(inputs.offPeakUnits)}</span><span>Peak: {formatNumber(inputs.peakUnits)}</span></div><div className="flex justify-between"><span>Export: {formatNumber(inputs.exportUnits)}</span><span>MDI: {formatNumber(inputs.fixedCharges > 0 ? 1 : 0)}</span></div></div>
+                        </div>
+                        <table className="w-full border-collapse border border-black mb-4">
+                        <thead><tr className="bg-gray-200"><th className="border border-black p-1 text-left">DESCRIPTION</th><th className="border border-black p-1 text-right">RATE</th><th className="border border-black p-1 text-right">AMOUNT (Rs)</th></tr></thead>
+                        <tbody>
+                            <tr><td className="border border-black p-1">Energy Charges (Off-Peak)</td><td className="border border-black p-1 text-right">{rates.offPeakRate}</td><td className="border border-black p-1 text-right">{formatNumber(results.off_peak_charge)}</td></tr>
+                            <tr><td className="border border-black p-1">Energy Charges (Peak)</td><td className="border border-black p-1 text-right">{rates.peakRate}</td><td className="border border-black p-1 text-right">{formatNumber(results.peak_charge)}</td></tr>
+                            <tr><td className="border border-black p-1 font-bold">TOTAL ENERGY</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right font-bold">{formatNumber(results.total_energy_charges)}</td></tr>
+                            <tr><td className="border border-black p-1">Fuel Price Adjustment</td><td className="border border-black p-1 text-right">{rates.fpaKwh}</td><td className="border border-black p-1 text-right">{formatNumber(results.fuel_price_adjustment)}</td></tr>
+                            <tr><td className="border border-black p-1">Fixed Charges</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right">{formatNumber(inputs.fixedCharges)}</td></tr>
+                            <tr><td className="border border-black p-1">Variable FPA / Other</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right">{formatNumber(rates.varFpa)}</td></tr>
+                            <tr><td className="border border-black p-1">GST</td><td className="border border-black p-1 text-right">{rates.gstPercent}%</td><td className="border border-black p-1 text-right">{formatNumber(results.gst_on_energy)}</td></tr>
+                            <tr><td className="border border-black p-1">Taxes (IT, ED, Rent, etc)</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right">{formatNumber(results.taxes_fixed_sum - rates.varFpa)}</td></tr>
+                            <tr><td className="border border-black p-1">Adjustment</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right">{formatNumber(inputs.billAdjustment)}</td></tr>
+                            <tr><td className="border border-black p-1">Arrears</td><td className="border border-black p-1 text-right"></td><td className="border border-black p-1 text-right">{formatNumber(inputs.previousArrears)}</td></tr>
+                            {inputs.applyExportCredit && (<tr><td className="border border-black p-1 italic">Less: Export Credit</td><td className="border border-black p-1 text-right">{rates.exportRate}</td><td className="border border-black p-1 text-right">({formatNumber(results.export_credit)})</td></tr>)}
+                        </tbody>
+                        </table>
+                        <div className="flex justify-end"><div className="w-1/2 border-2 border-black p-2"><div className="flex justify-between items-center mb-1"><span className="font-bold">PAYABLE WITHIN DUE DATE:</span><span className="font-bold text-lg">{formatNumber(results.net_before_due)}</span></div><div className="flex justify-between items-center mb-1 border-b border-gray-400 pb-1"><span>LPS Surcharge ({inputs.lpsRate}%):</span><span>{formatNumber(results.lps_amount)}</span></div><div className="flex justify-between items-center"><span className="font-bold">PAYABLE AFTER DUE DATE:</span><span className="font-bold text-lg">{formatNumber(results.net_after_due)}</span></div></div></div>
+                        <div className="mt-8 text-center text-[10px] text-gray-500">Generated by Industrial MEPCO Bill Calculator (Web App). Not an official bank document.<br/>Reference: /mnt/data/MEPCO ONLINE BILL oct-25 (2).pdf</div>
+                    </div>
+                </div>
+                </div>
+            );
+        }
+
+        // Render the app
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
